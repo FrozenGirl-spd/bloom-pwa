@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#fdf0f4" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Bloom" />
+  <meta name="description" content="Bloom – your gentle period & cycle tracker" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <title>Bloom – Period Tracker</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    :root {
+      --rose: #f4a7b9; --rose-light: #fde8ef; --rose-deep: #c9506e;
+      --blush: #fdf0f4; --lavender: #e8d5f0; --sage: #d4e8d5; --peach: #fde4d0;
+      --text: #3d2430; --text-muted: #9b7080; --white: #fff; --border: rgba(200,120,150,0.18);
+    }
+    html, body { height: 100%; overflow: hidden; }
+    body { font-family: 'DM Sans', sans-serif; background: var(--blush); color: var(--text); }
+
+    /* LOADING */
+    .loading-overlay { position: fixed; inset: 0; background: var(--blush); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 300; }
+    .loading-logo { font-family: 'DM Serif Display', serif; font-size: 48px; color: var(--rose-deep); font-style: italic; margin-bottom: 16px; }
+    .loading-dots { display: flex; gap: 8px; }
+    .loading-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rose); animation: bounce 1.2s infinite; }
+    .loading-dot:nth-child(2) { animation-delay: 0.2s; }
+    .loading-dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce { 0%,80%,100%{transform:scale(0.6);opacity:0.4} 40%{transform:scale(1);opacity:1} }
+
+    /* AUTH */
+    .auth-screen { display: none; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 32px 24px; background: var(--blush); }
+    .auth-logo { font-family: 'DM Serif Display', serif; font-size: 48px; color: var(--rose-deep); font-style: italic; margin-bottom: 6px; }
+    .auth-tagline { font-size: 14px; color: var(--text-muted); margin-bottom: 36px; }
+    .auth-card { background: var(--white); border-radius: 24px; border: 1px solid var(--border); padding: 28px 24px; width: 100%; max-width: 360px; }
+    .auth-tabs { display: flex; background: var(--rose-light); border-radius: 10px; padding: 3px; margin-bottom: 22px; }
+    .auth-tab { flex: 1; padding: 8px; border-radius: 8px; border: none; background: none; font-family: 'DM Sans', sans-serif; font-size: 13px; cursor: pointer; color: var(--text-muted); transition: 0.15s; }
+    .auth-tab.active { background: var(--white); color: var(--rose-deep); font-weight: 500; }
+    .auth-field { margin-bottom: 14px; }
+    .auth-field label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.6px; }
+    .auth-field input { width: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; font-family: 'DM Sans', sans-serif; font-size: 15px; color: var(--text); background: var(--blush); outline: none; transition: 0.15s; }
+    .auth-field input:focus { border-color: var(--rose); background: var(--white); }
+    .auth-btn { width: 100%; padding: 14px; background: linear-gradient(135deg, var(--rose-deep), #a03060); color: var(--white); border: none; border-radius: 14px; font-family: 'DM Sans', sans-serif; font-size: 15px; font-weight: 500; cursor: pointer; margin-top: 6px; transition: 0.2s; }
+    .auth-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .auth-error { font-size: 13px; color: #c9506e; background: #fde8ef; border-radius: 10px; padding: 10px 14px; margin-top: 12px; display: none; }
+    .auth-error.show { display: block; }
+    .auth-success { font-size: 13px; color: #3a7040; background: var(--sage); border-radius: 10px; padding: 10px 14px; margin-top: 12px; display: none; }
+    .auth-success.show { display: block; }
+
+    /* APP */
+    .app { max-width: 430px; margin: 0 auto; height: 100vh; display: none; flex-direction: column; background: var(--blush); }
+    .status-bar { padding: env(safe-area-inset-top,12px) 20px 4px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--text-muted); flex-shrink: 0; }
+    .sync-indicator { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-muted); }
+    .sync-dot { width: 6px; height: 6px; border-radius: 50%; background: #a5d6a7; flex-shrink: 0; }
+    .sync-dot.syncing { background: var(--rose); animation: pulse 1s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+    .signout-btn { background: none; border: none; font-size: 11px; color: var(--text-muted); cursor: pointer; padding: 4px 8px; border-radius: 8px; }
+    .signout-btn:hover { background: var(--rose-light); color: var(--rose-deep); }
+    .header { padding: 6px 20px 10px; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+    .header h1 { font-family: 'DM Serif Display', serif; font-size: 28px; color: var(--rose-deep); font-style: italic; }
+    .tabs { display: flex; background: var(--rose-light); border-radius: 12px; padding: 3px; margin: 0 20px 10px; flex-shrink: 0; }
+    .tab { flex: 1; padding: 7px; border-radius: 9px; border: none; background: none; font-family: 'DM Sans', sans-serif; font-size: 12px; cursor: pointer; color: var(--text-muted); transition: 0.15s; }
+    .tab.active { background: var(--white); color: var(--rose-deep); font-weight: 500; }
+    .scroll-content { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 80px; }
+    .view { display: none; }
+    .view.active { display: block; }
+
+    /* Ring */
+    .cycle-section { display: flex; flex-direction: column; align-items: center; padding: 4px 20px 14px; }
+    .ring-wrap { position: relative; width: 185px; height: 185px; }
+    .ring-wrap svg { width: 185px; height: 185px; transform: rotate(-90deg); }
+    .ring-center { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); text-align: center; }
+    .ring-day { font-family: 'DM Serif Display', serif; font-size: 44px; color: var(--rose-deep); line-height: 1; }
+    .ring-label { font-size: 10px; color: var(--text-muted); letter-spacing: 1.2px; text-transform: uppercase; margin-top: 2px; }
+    .ring-phase { font-size: 12px; color: var(--rose-deep); margin-top: 5px; font-weight: 500; }
+    .phase-row { display: flex; gap: 7px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
+    .phase-pill { padding: 5px 13px; border-radius: 20px; font-size: 11px; font-weight: 500; }
+    .pill-period { background: #fde0e8; color: #c9506e; }
+    .pill-follicular { background: var(--peach); color: #b06030; }
+    .pill-ovulation { background: var(--sage); color: #3a7040; }
+    .pill-luteal { background: var(--lavender); color: #6a3a8a; }
+    .pill-active { box-shadow: 0 0 0 2px currentColor; }
+
+    .info-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 20px 14px; }
+    .info-card { background: var(--white); border-radius: 16px; padding: 12px 14px; border: 1px solid var(--border); }
+    .info-card-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 3px; }
+    .info-card-value { font-family: 'DM Serif Display', serif; font-size: 22px; color: var(--rose-deep); }
+    .info-card-sub { font-size: 10px; color: var(--text-muted); margin-top: 1px; }
+
+    .next-section { margin: 0 20px 14px; background: linear-gradient(135deg,#fde0e8,#f0d0f8); border-radius: 20px; padding: 14px 18px; overflow: hidden; position: relative; }
+    .next-section::before { content:''; position:absolute; top:-20px; right:-20px; width:80px; height:80px; background:rgba(255,255,255,0.2); border-radius:50%; }
+    .next-label { font-size: 10px; color: #9b5070; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 3px; }
+    .next-date { font-family: 'DM Serif Display', serif; font-size: 20px; color: #c9506e; }
+    .next-days { font-size: 12px; color: #9b5070; margin-top: 2px; }
+    .log-btn { display: block; margin: 0 20px 14px; width: calc(100% - 40px); padding: 14px; background: linear-gradient(135deg,var(--rose-deep),#a03060); color: var(--white); border: none; border-radius: 16px; font-family: 'DM Sans',sans-serif; font-size: 15px; font-weight: 500; cursor: pointer; transition: 0.2s; }
+    .log-btn:disabled { opacity: 0.6; }
+    .log-btn:active { transform: scale(0.98); }
+
+    /* Calendar */
+    .section { padding: 0 20px 18px; }
+    .section-title { font-family: 'DM Serif Display', serif; font-size: 17px; color: var(--text); margin-bottom: 10px; }
+    .cal-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .cal-month { font-weight: 500; font-size: 14px; }
+    .cal-btn { background: var(--white); border: 1px solid var(--border); border-radius: 8px; width: 28px; height: 28px; cursor: pointer; font-size: 16px; color: var(--text-muted); display: flex; align-items: center; justify-content: center; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7,1fr); gap: 3px; }
+    .cal-dow { text-align: center; font-size: 10px; color: var(--text-muted); font-weight: 500; padding: 3px 0; }
+    .cal-day { aspect-ratio: 1; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; cursor: pointer; transition: all 0.12s; position: relative; }
+    .cal-day.period { background: #fbc8d8; color: #c9506e; font-weight: 500; }
+    .cal-day.ovulation { background: #c8e6c9; color: #2e7d32; font-weight: 500; }
+    .cal-day.fertile { background: #e8f5e9; color: #388e3c; }
+    .cal-day.luteal { background: #ede7f6; color: #512da8; }
+    .cal-day.today { box-shadow: 0 0 0 2px var(--rose-deep); font-weight: 700; color: var(--rose-deep); }
+    .cal-day.predicted { border: 1.5px dashed var(--rose); color: var(--rose-deep); }
+    .cal-day.logged::after { content:''; position:absolute; bottom:2px; left:50%; transform:translateX(-50%); width:4px; height:4px; border-radius:50%; background:var(--rose-deep); }
+    .legend { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+    .leg-item { display: flex; align-items: center; gap: 4px; font-size: 10px; color: var(--text-muted); }
+    .leg-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+
+    .cycle-settings { background: var(--white); border-radius: 14px; padding: 2px 16px; border: 1px solid var(--border); }
+    .setting-row { display: flex; align-items: center; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid var(--border); }
+    .setting-row:last-child { border-bottom: none; }
+    .setting-label { font-size: 14px; color: var(--text); }
+    .setting-val { font-family: 'DM Serif Display', serif; font-size: 18px; color: var(--rose-deep); min-width: 24px; text-align: center; }
+    .step-btns { display: flex; align-items: center; gap: 10px; }
+    .step-btn { width: 28px; height: 28px; border-radius: 8px; background: var(--rose-light); border: none; cursor: pointer; font-size: 18px; color: var(--rose-deep); display: flex; align-items: center; justify-content: center; }
+
+    /* Log */
+    .section-label { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); margin-bottom: 9px; font-weight: 500; }
+    .chip-row { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 18px; }
+    .chip { padding: 8px 14px; border-radius: 20px; font-size: 13px; font-weight: 500; cursor: pointer; border: 1.5px solid var(--border); background: var(--white); color: var(--text-muted); transition: 0.15s; }
+    .chip.selected { background: var(--rose-light); border-color: var(--rose); color: var(--rose-deep); }
+    .sym-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 7px; margin-bottom: 18px; }
+    .sym-item { background: var(--white); border: 1px solid var(--border); border-radius: 13px; padding: 11px 6px; text-align: center; cursor: pointer; transition: 0.15s; }
+    .sym-item.selected { background: var(--rose-light); border-color: var(--rose); }
+    .sym-emoji { font-size: 20px; display: block; margin-bottom: 3px; }
+    .sym-label { font-size: 10px; color: var(--text-muted); line-height: 1.3; }
+    .sym-item.selected .sym-label { color: var(--rose-deep); }
+    .mood-row { display: flex; gap: 7px; justify-content: space-between; margin-bottom: 18px; }
+    .mood-item { flex: 1; background: var(--white); border: 1px solid var(--border); border-radius: 13px; padding: 9px 3px; text-align: center; cursor: pointer; transition: 0.15s; }
+    .mood-item.selected { background: var(--rose-light); border-color: var(--rose); }
+    .mood-emoji { font-size: 20px; display: block; margin-bottom: 3px; }
+    .mood-label { font-size: 10px; color: var(--text-muted); }
+    .mood-item.selected .mood-label { color: var(--rose-deep); }
+    textarea { width: 100%; border: 1px solid var(--border); border-radius: 13px; padding: 11px 13px; font-family: 'DM Sans',sans-serif; font-size: 14px; color: var(--text); background: var(--white); resize: none; outline: none; line-height: 1.6; margin-bottom: 18px; }
+    textarea:focus { border-color: var(--rose); }
+    textarea::placeholder { color: var(--text-muted); }
+
+    /* Saved */
+    .saved-card { background: var(--white); border: 1px solid var(--border); border-radius: 20px; padding: 24px; text-align: center; display: none; margin: 0 20px; }
+    .saved-card.show { display: block; }
+    .saved-icon { font-size: 34px; margin-bottom: 10px; }
+    .saved-title { font-family: 'DM Serif Display', serif; font-size: 20px; color: var(--rose-deep); margin-bottom: 5px; }
+    .saved-sub { font-size: 13px; color: var(--text-muted); line-height: 1.6; }
+    .summary-pills { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 12px 0; }
+    .s-pill { padding: 4px 11px; border-radius: 20px; font-size: 12px; background: var(--rose-light); color: var(--rose-deep); }
+    .new-log-btn { margin-top: 14px; padding: 10px 22px; background: var(--rose-light); border: none; border-radius: 12px; color: var(--rose-deep); font-family: 'DM Sans',sans-serif; font-size: 14px; font-weight: 500; cursor: pointer; }
+
+    /* Reminders */
+    .reminder-card { background: var(--white); border-radius: 16px; padding: 0 16px; border: 1px solid var(--border); }
+    .reminder-row { display: flex; align-items: center; justify-content: space-between; padding: 13px 0; border-bottom: 1px solid var(--border); }
+    .reminder-row:last-child { border-bottom: none; }
+    .reminder-info { display: flex; align-items: center; gap: 10px; }
+    .reminder-icon { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; }
+    .reminder-title { font-size: 13px; font-weight: 500; }
+    .reminder-time { font-size: 11px; color: var(--text-muted); }
+    .toggle-wrap { position: relative; width: 42px; height: 24px; cursor: pointer; flex-shrink: 0; }
+    .slider-track { position: absolute; inset: 0; background: #e0c0cb; border-radius: 12px; transition: 0.2s; }
+    .slider-thumb { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; background: var(--white); border-radius: 50%; transition: 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+    .toggle-wrap.on .slider-track { background: var(--rose); }
+    .toggle-wrap.on .slider-thumb { transform: translateX(18px); }
+
+    /* Toast */
+    .toast { position: fixed; bottom: 88px; left: 50%; transform: translateX(-50%); background: #3d2430; color: var(--white); padding: 9px 18px; border-radius: 18px; font-size: 13px; opacity: 0; transition: opacity 0.3s; pointer-events: none; white-space: nowrap; z-index: 200; }
+    .toast.show { opacity: 1; }
+
+    /* Bottom nav */
+    .bottom-nav { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 430px; background: var(--white); border-top: 1px solid var(--border); display: flex; justify-content: space-around; padding: 8px 0; padding-bottom: calc(8px + env(safe-area-inset-bottom,0px)); z-index: 50; }
+    .nav-item { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; flex: 1; }
+    .nav-icon { width: 28px; height: 28px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 16px; }
+    .nav-label { font-size: 10px; color: var(--text-muted); }
+    .nav-item.active .nav-icon { background: var(--rose-light); }
+    .nav-item.active .nav-label { color: var(--rose-deep); font-weight: 500; }
+  </style>
+</head>
+<body>
+
+<div class="loading-overlay" id="loading">
+  <div class="loading-logo">bloom</div>
+  <div class="loading-dots">
+    <div class="loading-dot"></div><div class="loading-dot"></div><div class="loading-dot"></div>
+  </div>
+</div>
+
+<div class="auth-screen" id="auth-screen">
+  <div class="auth-logo">bloom</div>
+  <div class="auth-tagline">your gentle cycle companion 🌸</div>
+  <div class="auth-card">
+    <div class="auth-tabs">
+      <button class="auth-tab active" onclick="switchAuthTab('login',this)">Sign in</button>
+      <button class="auth-tab" onclick="switchAuthTab('signup',this)">Create account</button>
+    </div>
+    <div id="auth-login">
+      <div class="auth-field"><label>Email</label><input type="email" id="login-email" placeholder="you@example.com" /></div>
+      <div class="auth-field"><label>Password</label><input type="password" id="login-password" placeholder="••••••••" /></div>
+      <button class="auth-btn" onclick="signIn()" id="login-btn">Sign in</button>
+    </div>
+    <div id="auth-signup" style="display:none;">
+      <div class="auth-field"><label>Email</label><input type="email" id="signup-email" placeholder="you@example.com" /></div>
+      <div class="auth-field"><label>Password</label><input type="password" id="signup-password" placeholder="Min. 6 characters" /></div>
+      <button class="auth-btn" onclick="signUp()" id="signup-btn">Create account</button>
+      <div class="auth-success" id="signup-success">Check your email to confirm, then sign in!</div>
+    </div>
+    <div class="auth-error" id="auth-error"></div>
+  </div>
+</div>
+
+<div class="app" id="app">
+  <div class="status-bar">
+    <span id="clock">9:41</span>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <div class="sync-indicator"><div class="sync-dot" id="sync-dot"></div><span id="sync-text">synced</span></div>
+      <button class="signout-btn" onclick="signOut()">Sign out</button>
+    </div>
+  </div>
+  <div class="header">
+    <h1>bloom</h1>
+    <div style="width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#f4a7b9,#e8d5f0);display:flex;align-items:center;justify-content:center;font-size:16px;">🌸</div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="showTab('home',this)">Today</button>
+    <button class="tab" onclick="showTab('calendar',this)">Calendar</button>
+    <button class="tab" onclick="showTab('log',this)">Log</button>
+    <button class="tab" onclick="showTab('reminders',this)">Reminders</button>
+  </div>
+
+  <div class="scroll-content">
+
+    <!-- HOME -->
+    <div class="view active" id="tab-home">
+      <div class="cycle-section">
+        <div class="ring-wrap">
+          <svg viewBox="0 0 185 185">
+            <circle cx="92.5" cy="92.5" r="78" fill="none" stroke="#fde0e8" stroke-width="12"/>
+            <circle cx="92.5" cy="92.5" r="78" fill="none" stroke="#f4a7b9" stroke-width="12"
+              id="ring-progress" stroke-linecap="round" stroke-dasharray="490 490"/>
+          </svg>
+          <div class="ring-center">
+            <div class="ring-day" id="ring-day">—</div>
+            <div class="ring-label">Cycle Day</div>
+            <div class="ring-phase" id="ring-phase-text">Loading…</div>
+          </div>
+        </div>
+        <div class="phase-row">
+          <span class="phase-pill pill-period" id="ph-period">Period</span>
+          <span class="phase-pill pill-follicular" id="ph-follicular">Follicular</span>
+          <span class="phase-pill pill-ovulation" id="ph-ovulation">Ovulation</span>
+          <span class="phase-pill pill-luteal" id="ph-luteal">Luteal</span>
+        </div>
+      </div>
+      <div class="info-row">
+        <div class="info-card">
+          <div class="info-card-label">Next Period</div>
+          <div class="info-card-value" id="days-until">—</div>
+          <div class="info-card-sub">days away</div>
+        </div>
+        <div class="info-card">
+          <div class="info-card-label">Cycle Length</div>
+          <div class="info-card-value" id="display-cycle">28</div>
+          <div class="info-card-sub">days avg.</div>
+        </div>
+        <div class="info-card">
+          <div class="info-card-label">Fertile Window</div>
+          <div class="info-card-value" id="fertile-status">—</div>
+          <div class="info-card-sub">days 12–16</div>
+        </div>
+        <div class="info-card">
+          <div class="info-card-label">Period Length</div>
+          <div class="info-card-value" id="display-period">5</div>
+          <div class="info-card-sub">days avg.</div>
+        </div>
+      </div>
+      <div class="next-section">
+        <div class="next-label">Next period expected</div>
+        <div class="next-date" id="next-date-display">—</div>
+        <div class="next-days" id="next-days-display"></div>
+      </div>
+      <button class="log-btn" onclick="showTab('log',document.querySelectorAll('.tab')[2]);setNav('log')">Log Today 🌸</button>
+    </div>
+
+    <!-- CALENDAR -->
+    <div class="view" id="tab-calendar">
+      <div class="section">
+        <div class="cal-nav">
+          <button class="cal-btn" onclick="changeMonth(-1)">&#8249;</button>
+          <div class="cal-month" id="cal-month-label"></div>
+          <button class="cal-btn" onclick="changeMonth(1)">&#8250;</button>
+        </div>
+        <div class="cal-grid" id="cal-grid"></div>
+        <div class="legend" style="margin-top:12px;">
+          <div class="leg-item"><div class="leg-dot" style="background:#fbc8d8"></div>Period</div>
+          <div class="leg-item"><div class="leg-dot" style="background:#c8e6c9"></div>Ovulation</div>
+          <div class="leg-item"><div class="leg-dot" style="background:#e8f5e9"></div>Fertile</div>
+          <div class="leg-item"><div class="leg-dot" style="background:#ede7f6"></div>Luteal</div>
+          <div class="leg-item"><div class="leg-dot" style="border:1.5px dashed #f4a7b9;background:none;width:9px;height:9px;border-radius:50%;"></div>Predicted</div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">Cycle settings</div>
+        <div class="cycle-settings">
+          <div class="setting-row">
+            <div class="setting-label">Cycle length</div>
+            <div class="step-btns">
+              <button class="step-btn" onclick="adjustCycle(-1)">−</button>
+              <div class="setting-val" id="cycle-val">28</div>
+              <button class="step-btn" onclick="adjustCycle(1)">+</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-label">Period length</div>
+            <div class="step-btns">
+              <button class="step-btn" onclick="adjustPeriod(-1)">−</button>
+              <div class="setting-val" id="period-val">5</div>
+              <button class="step-btn" onclick="adjustPeriod(1)">+</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-label">Last period start</div>
+            <input type="date" id="last-period-input"
+              style="border:1px solid var(--border);border-radius:9px;padding:5px 9px;font-family:'DM Sans',sans-serif;font-size:12px;color:var(--text);background:var(--blush);outline:none;"
+              onchange="updateLastPeriod(this.value)" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LOG -->
+    <div class="view" id="tab-log">
+      <div class="section" id="log-form">
+        <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;" id="log-date-label">Today</p>
+        <div class="section-label">Flow intensity</div>
+        <div class="chip-row">
+          <div class="chip" onclick="pick(this,'flow')">None</div>
+          <div class="chip" onclick="pick(this,'flow')">Spotting</div>
+          <div class="chip" onclick="pick(this,'flow')">Light</div>
+          <div class="chip" onclick="pick(this,'flow')">Medium</div>
+          <div class="chip" onclick="pick(this,'flow')">Heavy</div>
+        </div>
+        <div class="section-label">Symptoms</div>
+        <div class="sym-grid">
+          <div class="sym-item" onclick="toggleSym(this)"><span class="sym-emoji">🤕</span><span class="sym-label">Cramps</span></div>
+          <div class="sym-item" onclick="toggleSym(this)"><span class="sym-emoji">😓</span><span class="sym-label">Headache</span></div>
+          <div class="sym-item" onclick="toggleSym(this)"><span class="sym-emoji">😴</span><span class="sym-label">Fatigue</span></div>
+          <div class="sym-item" onclick="toggleSym(this)"><span class="sym-emoji">🫃</span><span class="sym-label">Bloating</span></div>
+          <div class="sym-item" onclick="toggleSym(this)"><span class="sym-emoji">🤢</span><span class="sym-label">Nausea</span></div>
+          <div class="sym-item" onclick="toggleSym(this)"><span class="sym-emoji">🍫</span><span class="sym-label">Cravings</span></div>
+          <div class="sym-item" onclick="toggleSym(this)"><span class="sym-emoji">🌡️</span><span class="sym-label">Breast tenderness</span></div>
+          <div class="sym-item" onclick="toggleSym(this)"><span class="sym-emoji">💤</span><span class="sym-label">Insomnia</span></div>
+          <div class="sym-item" onclick="toggleSym(this)"><span class="sym-emoji">✨</span><span class="sym-label">None</span></div>
+        </div>
+        <div class="section-label">Mood</div>
+        <div class="mood-row">
+          <div class="mood-item" onclick="pick(this,'mood')"><span class="mood-emoji">😊</span><span class="mood-label">Happy</span></div>
+          <div class="mood-item" onclick="pick(this,'mood')"><span class="mood-emoji">😌</span><span class="mood-label">Calm</span></div>
+          <div class="mood-item" onclick="pick(this,'mood')"><span class="mood-emoji">😔</span><span class="mood-label">Low</span></div>
+          <div class="mood-item" onclick="pick(this,'mood')"><span class="mood-emoji">😤</span><span class="mood-label">Irritable</span></div>
+          <div class="mood-item" onclick="pick(this,'mood')"><span class="mood-emoji">😰</span><span class="mood-label">Anxious</span></div>
+        </div>
+        <div class="section-label">Notes (optional)</div>
+        <textarea id="notes" rows="3" placeholder="Anything else to note today..."></textarea>
+        <button class="log-btn" onclick="saveLog()" id="save-log-btn">Save today's log 🌸</button>
+      </div>
+      <div class="saved-card" id="saved-card">
+        <div class="saved-icon">🌸</div>
+        <div class="saved-title">Saved to cloud!</div>
+        <div class="saved-sub">Synced across all your devices.</div>
+        <div class="summary-pills" id="summary-pills"></div>
+        <div id="saved-notes" style="font-size:13px;color:var(--text-muted);font-style:italic;"></div>
+        <button class="new-log-btn" onclick="resetLog()">Log again</button>
+      </div>
+    </div>
+
+    <!-- REMINDERS -->
+    <div class="view" id="tab-reminders">
+      <div class="section">
+        <div class="reminder-card">
+          <div class="reminder-row">
+            <div class="reminder-info"><div class="reminder-icon" style="background:#fde0e8;">🩷</div><div><div class="reminder-title">Period start reminder</div><div class="reminder-time">2 days before · 8:00 AM</div></div></div>
+            <div class="toggle-wrap on" onclick="this.classList.toggle('on')"><div class="slider-track"></div><div class="slider-thumb"></div></div>
+          </div>
+          <div class="reminder-row">
+            <div class="reminder-info"><div class="reminder-icon" style="background:#e8f5e9;">🌿</div><div><div class="reminder-title">Fertile window opening</div><div class="reminder-time">Day 11 · 9:00 AM</div></div></div>
+            <div class="toggle-wrap" onclick="this.classList.toggle('on')"><div class="slider-track"></div><div class="slider-thumb"></div></div>
+          </div>
+          <div class="reminder-row">
+            <div class="reminder-info"><div class="reminder-icon" style="background:#ede7f6;">✨</div><div><div class="reminder-title">Ovulation day</div><div class="reminder-time">Day 14 · 8:00 AM</div></div></div>
+            <div class="toggle-wrap on" onclick="this.classList.toggle('on')"><div class="slider-track"></div><div class="slider-thumb"></div></div>
+          </div>
+          <div class="reminder-row">
+            <div class="reminder-info"><div class="reminder-icon" style="background:#fde8d0;">🌙</div><div><div class="reminder-title">Daily log reminder</div><div class="reminder-time">Every day · 9:00 PM</div></div></div>
+            <div class="toggle-wrap" onclick="this.classList.toggle('on')"><div class="slider-track"></div><div class="slider-thumb"></div></div>
+          </div>
+          <div class="reminder-row">
+            <div class="reminder-info"><div class="reminder-icon" style="background:#fde0e8;">💊</div><div><div class="reminder-title">Birth control pill</div><div class="reminder-time">Every day · 7:00 AM</div></div></div>
+            <div class="toggle-wrap on" onclick="this.classList.toggle('on')"><div class="slider-track"></div><div class="slider-thumb"></div></div>
+          </div>
+        </div>
+        <p style="font-size:11px;color:var(--text-muted);margin-top:12px;text-align:center;line-height:1.7;">On iPhone: tap Share → "Add to Home Screen"<br>then allow notifications in Settings → Bloom</p>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="bottom-nav">
+    <div class="nav-item active" id="nav-home" onclick="showTab('home',document.querySelectorAll('.tab')[0]);setNav('home')">
+      <div class="nav-icon">🌸</div><div class="nav-label">Today</div>
+    </div>
+    <div class="nav-item" id="nav-calendar" onclick="showTab('calendar',document.querySelectorAll('.tab')[1]);setNav('calendar')">
+      <div class="nav-icon">📅</div><div class="nav-label">Calendar</div>
+    </div>
+    <div class="nav-item" id="nav-log" onclick="showTab('log',document.querySelectorAll('.tab')[2]);setNav('log')">
+      <div class="nav-icon">✏️</div><div class="nav-label">Log</div>
+    </div>
+    <div class="nav-item" id="nav-reminders" onclick="showTab('reminders',document.querySelectorAll('.tab')[3]);setNav('reminders')">
+      <div class="nav-icon">🔔</div><div class="nav-label">Reminders</div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // ════════════════════════════════════════
+  //   PASTE YOUR SUPABASE KEYS BELOW
+  const SUPABASE_URL = 'https://kftrtrsgslwchfdlrwoa.supabase.co'
+  const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtmdHJ0cnNnc2x3Y2hmZGxyd29hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUxNDEwNjMsImV4cCI6MjA5MDcxNzA2M30.I8JNiUP2UvIy5Wleiz_eNkoA97pzricy54YCDsouTFo'
+  // ════════════════════════════════════════
+
+  const { createClient } = supabase
+  const sb = createClient(SUPABASE_URL, SUPABASE_KEY)
+
+  let currentUser = null
+  let cycleLength = 28, periodLength = 5
+  let lastPeriodStart = new Date(); lastPeriodStart.setDate(lastPeriodStart.getDate() - 14)
+  lastPeriodStart.setHours(0,0,0,0)
+  let calYear, calMonth
+  let loggedDates = new Set()
+  let flowVal = null, moodVal = null
+
+  const today = new Date(); today.setHours(0,0,0,0)
+  calYear = today.getFullYear(); calMonth = today.getMonth()
+
+  const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December']
+  const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']
+
+  // ── INIT ──
+  async function initApp() {
+    const { data: { session } } = await sb.auth.getSession()
+    if (session) {
+      currentUser = session.user
+      await loadProfile()
+      showApp()
+    } else {
+      document.getElementById('loading').style.display = 'none'
+      document.getElementById('auth-screen').style.display = 'flex'
+    }
+    sb.auth.onAuthStateChange((_event, session) => {
+      if (!session && currentUser) {
+        currentUser = null
+        document.getElementById('app').style.display = 'none'
+        document.getElementById('auth-screen').style.display = 'flex'
+      }
+    })
+  }
+
+  // ── SIGN IN ──
+  async function signIn() {
+    const email = document.getElementById('login-email').value.trim()
+    const password = document.getElementById('login-password').value
+    const btn = document.getElementById('login-btn')
+    if (!email || !password) { showAuthError('Please enter email and password.'); return }
+    btn.disabled = true; btn.textContent = 'Signing in…'
+    hideAuthError()
+    const { data, error } = await sb.auth.signInWithPassword({ email, password })
+    if (error) { showAuthError(error.message); btn.disabled = false; btn.textContent = 'Sign in'; return }
+    currentUser = data.user
+    await loadProfile()
+    showApp()
+  }
+
+  // ── SIGN UP ──
+  async function signUp() {
+    const email = document.getElementById('signup-email').value.trim()
+    const password = document.getElementById('signup-password').value
+    const btn = document.getElementById('signup-btn')
+    if (!email || !password) { showAuthError('Please fill in all fields.'); return }
+    if (password.length < 6) { showAuthError('Password must be at least 6 characters.'); return }
+    btn.disabled = true; btn.textContent = 'Creating…'
+    hideAuthError()
+    const { error } = await sb.auth.signUp({ email, password })
+    if (error) { showAuthError(error.message); btn.disabled = false; btn.textContent = 'Create account'; return }
+    document.getElementById('signup-success').classList.add('show')
+    btn.disabled = false; btn.textContent = 'Create account'
+  }
+
+  // ── SIGN OUT ──
+  async function signOut() {
+    await sb.auth.signOut()
+    currentUser = null
+    loggedDates = new Set()
+    document.getElementById('app').style.display = 'none'
+    document.getElementById('auth-screen').style.display = 'flex'
+    showToast('Signed out')
+  }
+
+  function switchAuthTab(tab, el) {
+    document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'))
+    el.classList.add('active')
+    document.getElementById('auth-login').style.display = tab === 'login' ? 'block' : 'none'
+    document.getElementById('auth-signup').style.display = tab === 'signup' ? 'block' : 'none'
+    hideAuthError()
+  }
+
+  function showAuthError(msg) {
+    const el = document.getElementById('auth-error')
+    el.textContent = msg; el.classList.add('show')
+  }
+  function hideAuthError() { document.getElementById('auth-error').classList.remove('show') }
+
+  // ── LOAD PROFILE FROM SUPABASE ──
+  async function loadProfile() {
+    setSyncing(true)
+    const { data, error } = await sb.from('profiles').select('*').eq('id', currentUser.id).single()
+    if (data) {
+      cycleLength = data.cycle_length || 28
+      periodLength = data.period_length || 5
+      if (data.last_period_start) {
+        lastPeriodStart = new Date(data.last_period_start + 'T00:00:00')
+      }
+    } else {
+      // First time — create profile
+      await sb.from('profiles').insert({
+        id: currentUser.id,
+        email: currentUser.email,
+        cycle_length: 28,
+        period_length: 5,
+        last_period_start: lastPeriodStart.toISOString().split('T')[0]
+      })
+    }
+    await loadLoggedDates()
+    setSyncing(false)
+  }
+
+  // ── SAVE PROFILE TO SUPABASE ──
+  async function saveProfile() {
+    if (!currentUser) return
+    setSyncing(true)
+    await sb.from('profiles').upsert({
+      id: currentUser.id,
+      email: currentUser.email,
+      cycle_length: cycleLength,
+      period_length: periodLength,
+      last_period_start: lastPeriodStart.toISOString().split('T')[0]
+    })
+    setSyncing(false)
+    showToast('Settings saved ✓')
+  }
+
+  // ── LOAD WHICH DATES HAVE LOGS ──
+  async function loadLoggedDates() {
+    const { data } = await sb.from('logs').select('log_date').eq('user_id', currentUser.id)
+    if (data) loggedDates = new Set(data.map(r => r.log_date))
+  }
+
+  // ── SAVE TODAY'S LOG ──
+  async function saveLog() {
+    if (!currentUser) { showToast('Please sign in first'); return }
+    const btn = document.getElementById('save-log-btn')
+    btn.disabled = true; btn.textContent = 'Saving…'
+    const syms = [...document.querySelectorAll('.sym-item.selected')].map(e => e.querySelector('.sym-label').textContent.trim())
+    const notes = document.getElementById('notes').value.trim()
+    const todayStr = today.toISOString().split('T')[0]
+    setSyncing(true)
+    const { error } = await sb.from('logs').upsert({
+      user_id: currentUser.id,
+      log_date: todayStr,
+      flow: flowVal,
+      mood: moodVal,
+      symptoms: syms,
+      notes: notes || null
+    }, { onConflict: 'user_id,log_date' })
+    setSyncing(false)
+    btn.disabled = false; btn.textContent = "Save today's log 🌸"
+    if (error) { showToast('Error saving — try again'); return }
+    loggedDates.add(todayStr)
+    const pills = document.getElementById('summary-pills')
+    pills.innerHTML = ''
+    if (flowVal) pills.innerHTML += `<span class="s-pill">Flow: ${flowVal}</span>`
+    if (moodVal) pills.innerHTML += `<span class="s-pill">Mood: ${moodVal}</span>`
+    syms.filter(s => s !== 'None').forEach(s => pills.innerHTML += `<span class="s-pill">${s}</span>`)
+    if (!syms.filter(s => s !== 'None').length) pills.innerHTML += `<span class="s-pill">No symptoms</span>`
+    document.getElementById('saved-notes').textContent = notes ? `"${notes}"` : ''
+    document.getElementById('log-form').style.display = 'none'
+    document.getElementById('saved-card').classList.add('show')
+    renderCalendar()
+  }
+
+  function resetLog() {
+    document.getElementById('log-form').style.display = 'block'
+    document.getElementById('saved-card').classList.remove('show')
+    document.querySelectorAll('.chip,.sym-item,.mood-item').forEach(e => e.classList.remove('selected'))
+    document.getElementById('notes').value = ''
+    flowVal = null; moodVal = null
+  }
+
+  // ── SHOW APP ──
+  function showApp() {
+    document.getElementById('loading').style.display = 'none'
+    document.getElementById('auth-screen').style.display = 'none'
+    document.getElementById('app').style.display = 'flex'
+    document.getElementById('cycle-val').textContent = cycleLength
+    document.getElementById('period-val').textContent = periodLength
+    document.getElementById('last-period-input').value = lastPeriodStart.toISOString().split('T')[0]
+    updateHome()
+    renderCalendar()
+  }
+
+  function setSyncing(v) {
+    document.getElementById('sync-dot').classList.toggle('syncing', v)
+    document.getElementById('sync-text').textContent = v ? 'syncing…' : 'synced'
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast')
+    t.textContent = msg; t.classList.add('show')
+    setTimeout(() => t.classList.remove('show'), 2500)
+  }
+
+  // ── CYCLE LOGIC ──
+  function getCycleDay() {
+    const diff = Math.floor((today - lastPeriodStart) / 86400000)
+    if (diff < 0) return 1
+    return (diff % cycleLength) + 1
+  }
+
+  function getPhaseLabel(d) {
+    if (d <= periodLength) return 'Menstruation'
+    if (d <= 11) return 'Follicular Phase'
+    if (d === 12 || d === 13) return 'Pre-Ovulation'
+    if (d === 14) return 'Ovulation Day'
+    if (d <= 16) return 'Fertile Window'
+    return 'Luteal Phase'
+  }
+
+  function updateHome() {
+    const d = getCycleDay()
+    document.getElementById('ring-day').textContent = d
+    document.getElementById('ring-phase-text').textContent = getPhaseLabel(d)
+    const circ = 2 * Math.PI * 78
+    document.getElementById('ring-progress').setAttribute('stroke-dasharray',
+      `${circ * Math.min(d/cycleLength,1)} ${circ}`)
+    const dnu = cycleLength - d + 1
+    document.getElementById('days-until').textContent = dnu
+    document.getElementById('display-cycle').textContent = cycleLength
+    document.getElementById('display-period').textContent = periodLength
+    document.getElementById('fertile-status').textContent = (d >= 12 && d <= 16) ? 'Now' : 'Days 12–16'
+    const nxt = new Date(today.getTime() + dnu * 86400000)
+    document.getElementById('next-date-display').textContent =
+      `${MONTHS[nxt.getMonth()]} ${nxt.getDate()}, ${nxt.getFullYear()}`
+    document.getElementById('next-days-display').textContent = `in ${dnu} days`
+    ;['period','follicular','ovulation','luteal'].forEach(p =>
+      document.getElementById('ph-'+p).classList.remove('pill-active'))
+    if (d <= periodLength) document.getElementById('ph-period').classList.add('pill-active')
+    else if (d <= 11) document.getElementById('ph-follicular').classList.add('pill-active')
+    else if (d <= 16) document.getElementById('ph-ovulation').classList.add('pill-active')
+    else document.getElementById('ph-luteal').classList.add('pill-active')
+    document.getElementById('log-date-label').textContent =
+      `${DAYS[today.getDay()]}, ${MONTHS[today.getMonth()]} ${today.getDate()} · Cycle Day ${d}`
+  }
+
+  function getDayType(y, m, day) {
+    const d = new Date(y, m, day); d.setHours(0,0,0,0)
+    const diff = Math.floor((d - lastPeriodStart) / 86400000)
+    const pos = ((diff % cycleLength) + cycleLength) % cycleLength + 1
+    const isPastCycle = diff >= 0 && diff < cycleLength
+    if (pos <= periodLength) return isPastCycle ? 'period' : 'predicted-period'
+    if (pos === 14) return 'ovulation'
+    if (pos >= 12 && pos <= 16) return 'fertile'
+    if (pos > 16) return 'luteal'
+    return ''
+  }
+
+  function renderCalendar() {
+    document.getElementById('cal-month-label').textContent = `${MONTHS[calMonth]} ${calYear}`
+    const grid = document.getElementById('cal-grid')
+    grid.innerHTML = ''
+    ;['Su','Mo','Tu','We','Th','Fr','Sa'].forEach(d => {
+      const el = document.createElement('div'); el.className = 'cal-dow'; el.textContent = d; grid.appendChild(el)
+    })
+    const first = new Date(calYear, calMonth, 1).getDay()
+    const dim = new Date(calYear, calMonth + 1, 0).getDate()
+    for (let i = 0; i < first; i++) {
+      const e = document.createElement('div'); e.className = 'cal-day'; grid.appendChild(e)
+    }
+    for (let d = 1; d <= dim; d++) {
+      const el = document.createElement('div')
+      const t = getDayType(calYear, calMonth, d)
+      let cls = 'cal-day'
+      if (t === 'period') cls += ' period'
+      else if (t === 'predicted-period') cls += ' period predicted'
+      else if (t === 'ovulation') cls += ' ovulation'
+      else if (t === 'fertile') cls += ' fertile'
+      else if (t === 'luteal') cls += ' luteal'
+      const ds = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`
+      if (loggedDates.has(ds)) cls += ' logged'
+      if (calYear === today.getFullYear() && calMonth === today.getMonth() && d === today.getDate())
+        cls += ' today'
+      el.className = cls; el.textContent = d; grid.appendChild(el)
+    }
+  }
+
+  function changeMonth(dir) {
+    calMonth += dir
+    if (calMonth > 11) { calMonth = 0; calYear++ }
+    if (calMonth < 0) { calMonth = 11; calYear-- }
+    renderCalendar()
+  }
+
+  function adjustCycle(d) {
+    cycleLength = Math.max(21, Math.min(40, cycleLength + d))
+    document.getElementById('cycle-val').textContent = cycleLength
+    document.getElementById('display-cycle').textContent = cycleLength
+    updateHome(); renderCalendar(); saveProfile()
+  }
+
+  function adjustPeriod(d) {
+    periodLength = Math.max(2, Math.min(9, periodLength + d))
+    document.getElementById('period-val').textContent = periodLength
+    document.getElementById('display-period').textContent = periodLength
+    updateHome(); renderCalendar(); saveProfile()
+  }
+
+  function updateLastPeriod(val) {
+    if (!val) return
+    lastPeriodStart = new Date(val + 'T00:00:00')
+    updateHome(); renderCalendar(); saveProfile()
+  }
+
+  function showTab(name, tabEl) {
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'))
+    document.getElementById('tab-'+name).classList.add('active')
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'))
+    if (tabEl) tabEl.classList.add('active')
+  }
+
+  function setNav(name) {
+    ;['home','calendar','log','reminders'].forEach(n =>
+      document.getElementById('nav-'+n).classList.remove('active'))
+    document.getElementById('nav-'+name).classList.add('active')
+  }
+
+  function pick(el, group) {
+    document.querySelectorAll(`[onclick="pick(this,'${group}')"]`).forEach(e => e.classList.remove('selected'))
+    el.classList.add('selected')
+    if (group === 'flow') flowVal = el.textContent.trim()
+    if (group === 'mood') moodVal = el.textContent.trim()
+  }
+
+  function toggleSym(el) { el.classList.toggle('selected') }
+
+  function updateClock() {
+    const n = new Date(); let h = n.getHours(), m = n.getMinutes()
+    const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12
+    document.getElementById('clock').textContent = `${h}:${m.toString().padStart(2,'0')} ${ap}`
+  }
+  updateClock(); setInterval(updateClock, 15000)
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{})
+
+  initApp()
+</script>
+</body>
+</html>
